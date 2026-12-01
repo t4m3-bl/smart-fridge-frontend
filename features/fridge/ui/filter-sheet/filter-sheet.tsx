@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/shared/ui/button";
-import { BottomSheet } from "@/features/fridge/ui/bottom-sheet";
+import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { PRODUCT_CATEGORIES, type LocalCategoryId } from "@/features/fridge/model/categories";
 import type { FridgeFilters, PackageFilter } from "@/features/fridge/model/filters";
 import styles from "./filter-sheet.module.css";
@@ -86,7 +86,7 @@ export function FilterSheet({ open, onClose, value, onChange, onReset, count }: 
       </div>
 
       <Button type="button" variant="primary" className={styles.apply} onClick={onClose}>
-        Показать {count} {formatProducts(count)}
+        Показать {formatProducts(count)}
       </Button>
     </BottomSheet>
   );

@@ -126,12 +126,16 @@ class SyncEngine {
     this.publish({ status: "idle", pending: 0, conflicts: 0, lastSyncedAt: null });
   }
 
-  requestSync() {
+  requestSync(pull = false) {
     if (!this.helpers || !this.userId) {
       return;
     }
 
     this.attempt = 0;
+
+    if (pull) {
+      this.pullRequested = true;
+    }
 
     if (this.inFlight) {
       this.followUp = true;
@@ -344,6 +348,10 @@ export const syncEngine = new SyncEngine();
 
 export function requestSync() {
   syncEngine.requestSync();
+}
+
+export function requestFullSync() {
+  syncEngine.requestSync(true);
 }
 
 export function refreshSyncCounts() {

@@ -7,6 +7,8 @@ import { useAuth } from "@/features/auth/model/auth-context";
 import { useProducts } from "@/features/fridge/model/use-products";
 import { useSyncStatus } from "@/features/fridge/model/sync-provider";
 import { getProductStatus } from "@/features/fridge/model/product-status";
+import { describeSync } from "@/features/fridge/model/sync-status";
+import { useSettings } from "@/features/settings/model/settings-context";
 import { AddProductButton } from "@/features/fridge/ui/add-product-button/add-product-button";
 import { ConflictSheet } from "@/features/fridge/ui/conflict-sheet/conflict-sheet";
 import { EmptyFridge } from "@/features/fridge/ui/empty-fridge";
@@ -31,6 +33,7 @@ type FridgeScreenProps = {
 
 export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
   const { userId } = useAuth();
+  const { settings } = useSettings();
   const products = useProducts(userId);
   const sync = useSyncStatus();
   const [search, setSearch] = useState("");
@@ -42,8 +45,12 @@ export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
   const avatarLetter = email?.trim().charAt(0).toUpperCase() || null;
 
   const items = useMemo(
-    () => (products ?? []).map((product) => ({ product, status: getProductStatus(product) })),
-    [products],
+    () =>
+      (products ?? []).map((product) => ({
+        product,
+        status: getProductStatus(product, settings.indicators),
+      })),
+    [products, settings.indicators],
   );
 
   const counts = useMemo(
@@ -71,31 +78,8 @@ export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
       .sort((a, b) => a.status.daysLeft - b.status.daysLeft);
   }, [chip, filters, items, search]);
 
-  const syncState =
-    sync.conflicts > 0
-      ? "conflict"
-      : isOffline
-        ? "offline"
-        : sync.status === "error"
-          ? "error"
-          : sync.status === "syncing"
-            ? "syncing"
-            : sync.pending > 0
-              ? "pending"
-              : "synced";
-
-  const syncLabel =
-    sync.conflicts > 0
-      ? `Конфликты · ${sync.conflicts}`
-      : isOffline
-        ? "Офлайн · изменения сохранятся"
-        : sync.status === "error"
-          ? `Не удалось синхронизировать${sync.pending > 0 ? ` · ${sync.pending}` : ""}`
-          : sync.status === "syncing"
-            ? "Синхронизируем…"
-            : sync.pending > 0
-              ? `Ждут отправки · ${sync.pending}`
-              : "Синхронизировано";
+  const syncInfo = describeSync(sync, isOffline);
+  const [expiringColor, endingColor] = settings.indicators;
 
   const isLoading = products === undefined;
 
@@ -103,17 +87,19 @@ export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
     <main className={styles.screen}>
       <div className={styles.inner}>
         <header className={styles.header}>
-          <p className={styles.status} data-state={syncState}>
+          <p className={styles.status} data-state={syncInfo.state}>
             <Icon
               name={
-                syncState === "offline" || syncState === "error" || syncState === "conflict"
+                syncInfo.state === "offline" ||
+                syncInfo.state === "error" ||
+                syncInfo.state === "conflict"
                   ? "cloud-off"
                   : "check"
               }
               size={13}
               className={styles.statusIcon}
             />
-            <span>{syncLabel}</span>
+            <span>{syncInfo.label}</span>
           </p>
 
           <div className={styles.headerActions}>
@@ -150,7 +136,13 @@ export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
             onFilterClick={() => setFiltersOpen(true)}
             filtersActive={hasActiveFilters(filters)}
           />
-          <ProductChips active={chip} onChange={setChip} counts={counts} />
+          <ProductChips
+            active={chip}
+            onChange={setChip}
+            counts={counts}
+            expiringColor={expiringColor?.color}
+            endingColor={endingColor?.color}
+          />
         </div>
 
         {isLoading ? (

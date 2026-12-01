@@ -52,10 +52,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setStatus("unauthenticated");
   }, []);
 
-  const storeSession = useCallback((token: string, expiresIn: number) => {
+  const storeSession = useCallback((token: string, expiresIn: number, emailOverride?: string | null) => {
     hasLocalSessionRef.current = true;
     clearPendingLogout();
-    const session = saveStoredSession(token);
+    const session = saveStoredSession(token, emailOverride);
     setUserId(session.userId);
     setEmail(session.email);
     setAccessToken(token);
@@ -218,7 +218,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     async (credentials: Credentials) => {
       sessionVersionRef.current += 1;
       const result = await signIn(credentials);
-      storeSession(result.accessToken, result.expiresIn);
+      storeSession(result.accessToken, result.expiresIn, credentials.email);
     },
     [storeSession],
   );
@@ -227,7 +227,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     async (credentials: Credentials) => {
       sessionVersionRef.current += 1;
       const result = await signUp(credentials);
-      storeSession(result.accessToken, result.expiresIn);
+      storeSession(result.accessToken, result.expiresIn, credentials.email);
     },
     [storeSession],
   );
