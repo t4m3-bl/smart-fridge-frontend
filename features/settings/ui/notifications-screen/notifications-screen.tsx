@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useOnlineStatus } from "@/features/fridge/model/use-online-status";
+import { useOfflineState } from "@/shared/lib/use-offline-state";
 import { Button } from "@/shared/ui/button";
 import { Icon } from "@/shared/ui/icon";
 import { normalizeIndicators } from "@/shared/lib/indicators";
@@ -81,7 +81,7 @@ export function NotificationsScreen() {
 
 function NotificationsForm() {
   const { settings, save, saving, error } = useSettings();
-  const online = useOnlineStatus();
+  const offline = useOfflineState();
   const [draft, setDraft] = useState<UserSettings>(settings);
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -143,7 +143,7 @@ function NotificationsForm() {
   };
 
   const visibleError = formError ?? error;
-  const canSave = dirty && !saving && online;
+  const canSave = dirty && !saving && !offline;
 
   return (
     <main className={styles.screen}>
@@ -258,7 +258,7 @@ function NotificationsForm() {
             {saving ? "Сохраняем…" : "Сохранить"}
           </Button>
 
-          {!online ? (
+          {offline ? (
             <p className={styles.offlineNote}>Нет сети — сохранить изменения нельзя.</p>
           ) : saved ? (
             <p className={styles.saved} aria-live="polite">

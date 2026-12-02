@@ -6,7 +6,7 @@ import { useAuth } from "@/features/auth/model/auth-context";
 import { describeSync } from "@/features/fridge/model/sync-status";
 import { requestFullSync } from "@/features/fridge/model/sync-engine";
 import { useSyncStatus } from "@/features/fridge/model/sync-provider";
-import { useOnlineStatus } from "@/features/fridge/model/use-online-status";
+import { useOfflineState } from "@/shared/lib/use-offline-state";
 import { Icon } from "@/shared/ui/icon";
 import styles from "../settings.module.css";
 
@@ -18,9 +18,9 @@ export interface SettingsPageProps {
 export default function SettingsScreen({ isLoggingOut, handleLogout }: SettingsPageProps) {
   const { email } = useAuth();
   const router = useRouter();
-  const online = useOnlineStatus();
+  const offline = useOfflineState();
   const sync = useSyncStatus();
-  const syncInfo = describeSync(sync, !online, "Всё сохранено");
+  const syncInfo = describeSync(sync, offline);
   const avatarLetter = email?.trim().charAt(0).toUpperCase() || null;
 
   const syncIcon =
@@ -31,7 +31,7 @@ export default function SettingsScreen({ isLoggingOut, handleLogout }: SettingsP
         : "cloud-off";
 
   const handleSync = () => {
-    if (!online) {
+    if (offline) {
       return;
     }
 
@@ -74,7 +74,7 @@ export default function SettingsScreen({ isLoggingOut, handleLogout }: SettingsP
             type="button"
             className={styles.row}
             onClick={handleSync}
-            disabled={!online}
+            disabled={offline}
             aria-label={`Синхронизация: ${syncInfo.label}. Нажмите, чтобы синхронизировать сейчас`}
           >
             <Icon name="refresh-cw" size={20} className={styles.rowIcon} />

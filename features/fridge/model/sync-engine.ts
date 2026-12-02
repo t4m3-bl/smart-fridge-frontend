@@ -220,11 +220,13 @@ class SyncEngine {
     }
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      await this.refreshCounts();
+      this.publish({ ...this.snapshot, status: "idle", ...(await this.readCountsSafely()) });
       return;
     }
 
-    this.publish({ ...this.snapshot, status: "syncing" });
+    if (this.attempt === 0) {
+      this.publish({ ...this.snapshot, status: "syncing" });
+    }
 
     try {
       const outcome = await this.drainOutbox(userId, helpers);
@@ -246,9 +248,11 @@ class SyncEngine {
       }
     } catch (error) {
       this.attempt = Math.min(this.attempt + 1, MAX_ATTEMPT);
-      this.publish({ ...this.snapshot, status: "error", ...(await this.readCounts()) });
+      this.publish({ ...this.snapshot, status: "error", ...(await this.readCountsSafely()) });
 
-      if (isRetryable(error)) {
+      const offline = typeof navigator !== "undefined" && !navigator.onLine;
+
+      if (!offline && isRetryable(error)) {
         this.schedule(this.nextDelay());
       }
     }
@@ -335,7 +339,17 @@ class SyncEngine {
   }
 
   async refreshCounts() {
-    this.publish({ ...this.snapshot, ...(await this.readCounts()) });
+    this.publish({ ...this.snapshot, ...(await this.readCountsSafely()) });
+  }
+
+  private async readCountsSafely() {
+    try {
+      return await this.readCounts();
+    } catch (error) {
+      console.warn("Не удалось прочитать очередь синхронизации", error);
+
+      return { pending: this.snapshot.pending, conflicts: this.snapshot.conflicts };
+    }
   }
 
   private publish(snapshot: SyncSnapshot) {

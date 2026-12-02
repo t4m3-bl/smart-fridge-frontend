@@ -16,15 +16,19 @@ export function signIn(credentials: Credentials) {
   });
 }
 
+const SESSION_REQUEST_TIMEOUT_MS = 8_000;
+
 export function refreshAuth() {
   return requestJson<TokenResponse>("/auth/refresh", {
     method: "POST",
+    timeoutMs: SESSION_REQUEST_TIMEOUT_MS,
   });
 }
 
 export function logoutAuth() {
   return requestJson<void>("/auth/logout", {
     method: "POST",
+    timeoutMs: SESSION_REQUEST_TIMEOUT_MS,
   });
 }
 

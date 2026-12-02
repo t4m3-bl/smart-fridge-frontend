@@ -13,17 +13,16 @@ export interface SyncPresentation {
   label: string;
 }
 
-export function describeSync(
-  sync: SyncSnapshot,
-  isOffline: boolean,
-  idleLabel = "Синхронизировано",
-): SyncPresentation {
+export function describeSync(sync: SyncSnapshot, isOffline: boolean): SyncPresentation {
   if (sync.conflicts > 0) {
     return { state: "conflict", label: `Конфликты · ${sync.conflicts}` };
   }
 
   if (isOffline) {
-    return { state: "offline", label: "Офлайн" };
+    return {
+      state: "offline",
+      label: sync.pending > 0 ? `Офлайн · ${sync.pending}` : "Офлайн",
+    };
   }
 
   if (sync.status === "error") {
@@ -41,5 +40,5 @@ export function describeSync(
     return { state: "pending", label: `Ждут отправки · ${sync.pending}` };
   }
 
-  return { state: "synced", label: idleLabel };
+  return { state: "synced", label: "Синхронизировано" };
 }

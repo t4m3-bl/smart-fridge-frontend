@@ -7,11 +7,11 @@ import { FridgeScreen } from "@/features/fridge/ui/fridge-screen";
 
 export default function FridgePage() {
   const isAuthenticated = useAuthGuard();
-  const { email, isOffline } = useAuth();
+  const { email } = useAuth();
 
   if (!isAuthenticated) {
     return <SessionCheck />;
   }
 
-  return <FridgeScreen email={email} isOffline={isOffline} />;
+  return <FridgeScreen email={email} />;
 }

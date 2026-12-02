@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/features/auth/model/auth-context";
-import { useOnlineStatus } from "@/features/fridge/model/use-online-status";
+import { useOfflineState } from "@/shared/lib/use-offline-state";
 import { downloadPhoto, getCachedPhoto } from "@/features/fridge/model/photo-cache";
 import styles from "./product-photo.module.css";
 
@@ -16,7 +16,7 @@ interface ProductPhotoProps {
 
 export function ProductPhoto({ imageKey, url, alt, className, fallback }: ProductPhotoProps) {
   const { userId } = useAuth();
-  const online = useOnlineStatus();
+  const online = !(useOfflineState());
   const [cached, setCached] = useState<{ key: string; url: string } | null>(null);
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);

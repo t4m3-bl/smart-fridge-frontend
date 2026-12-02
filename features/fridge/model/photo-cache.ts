@@ -6,6 +6,8 @@ const MAX_CACHED_BYTES = 3 * 1024 * 1024;
 
 const ORPHAN_MIN_AGE_MS = 15 * 60_000;
 
+const PHOTO_DOWNLOAD_TIMEOUT_MS = 15_000;
+
 let persistRequested = false;
 
 function requestPersistence() {
@@ -59,8 +61,15 @@ export async function downloadPhoto(
   imageKey: string,
   userId: string,
 ): Promise<Blob | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PHOTO_DOWNLOAD_TIMEOUT_MS);
+
   try {
-    const response = await fetch(url, { mode: "cors", credentials: "omit" });
+    const response = await fetch(url, {
+      mode: "cors",
+      credentials: "omit",
+      signal: controller.signal,
+    });
 
     if (!response.ok) {
       return null;
@@ -77,6 +86,8 @@ export async function downloadPhoto(
     return blob;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
