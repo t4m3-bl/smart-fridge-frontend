@@ -4,7 +4,16 @@ import { API_BASE_PATH } from "@/shared/config/constants";
 
 export type JsonRequestInit = Omit<RequestInit, "body"> & {
   body?: unknown;
+  timeoutMs?: number;
 };
+
+const DEFAULT_TIMEOUT_MS = 20_000;
+
+const TIMEOUT_MESSAGE = "Превышено время ожидания ответа сервера";
+
+function createTimeoutError() {
+  return new TypeError(TIMEOUT_MESSAGE);
+}
 
 export type AuthRequestHelpers = {
   getAccessToken: () => string | null;
@@ -65,27 +74,61 @@ function buildUrl(path: string) {
 }
 
 async function requestInternal<T>(path: string, init: JsonRequestInit = {}) {
-  const body = init.body;
+  const {
+    body,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    signal: externalSignal,
+    ...rest
+  } = init;
   const hasBody = body !== undefined;
-  const headers = mergeHeaders(init.headers, hasBody);
-  const response = await fetch(buildUrl(path), {
-    ...init,
-    credentials: init.credentials ?? "include",
-    headers,
-    body: hasBody
-      ? typeof body === "string"
-        ? body
-        : JSON.stringify(body)
-      : undefined,
-  });
+  const headers = mergeHeaders(rest.headers, hasBody);
+  const controller = new AbortController();
+  let timedOut = false;
 
-  if (!response.ok) {
-    const problem = await parseProblem(response);
-    const message = problem?.message || response.statusText || "Request failed";
-    throw new ApiError(message, response.status, problem);
+  const abortFromOutside = () => controller.abort();
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", abortFromOutside, { once: true });
+    }
   }
 
-  return parseResponse<T>(response);
+  try {
+    const response = await fetch(buildUrl(path), {
+      ...rest,
+      credentials: rest.credentials ?? "include",
+      headers,
+      signal: controller.signal,
+      body: hasBody
+        ? typeof body === "string"
+          ? body
+          : JSON.stringify(body)
+        : undefined,
+    });
+
+    if (!response.ok) {
+      const problem = await parseProblem(response);
+      const message = problem?.message || response.statusText || "Request failed";
+      throw new ApiError(message, response.status, problem);
+    }
+
+    return await parseResponse<T>(response);
+  } catch (error) {
+    if (timedOut) {
+      throw createTimeoutError();
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", abortFromOutside);
+  }
 }
 
 export async function requestJson<T>(path: string, init: JsonRequestInit = {}) {

@@ -100,46 +100,22 @@
   height: 28px;
   padding: 0 12px;
   border-radius: 14px;
-  background: #e5f5ec;
+  background: color-mix(in srgb, var(--status-color, var(--success)) 12%, var(--surface));
 }
 
 .dot {
   width: 8px;
   height: 8px;
   border-radius: 4px;
-  background: var(--success);
+  background: var(--status-color, var(--success));
 }
 
 .badgeLabel {
-  color: #1e7a4c;
+  color: color-mix(in srgb, var(--status-color, var(--success)) 72%, var(--foreground));
   font-size: 14px;
   font-weight: 600;
   line-height: 18px;
   white-space: nowrap;
-}
-
-.badge[data-status="expiring"] {
-  background: #fdecea;
-}
-
-.badge[data-status="expiring"] .dot {
-  background: var(--danger);
-}
-
-.badge[data-status="expiring"] .badgeLabel {
-  color: var(--danger);
-}
-
-.badge[data-status="ending"] {
-  background: #fdf3dd;
-}
-
-.badge[data-status="ending"] .dot {
-  background: var(--warning);
-}
-
-.badge[data-status="ending"] .badgeLabel {
-  color: var(--warning-strong);
 }
 
 .badge[data-status="expired"] {

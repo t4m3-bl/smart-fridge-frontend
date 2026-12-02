@@ -9,11 +9,11 @@ import { Icon } from "@/shared/ui/icon";
 import { useAuth } from "@/features/auth/model/auth-context";
 import { addDays, fromDateInputValue, toDateInputValue } from "@/features/fridge/model/dates";
 import { PRODUCT_CATEGORIES, getCategoryLabel } from "@/features/fridge/model/categories";
-import { uploadProductPhoto } from "@/features/fridge/model/product-images";
+import { uploadProductPhoto, ProductImageError } from "@/features/fridge/model/product-images";
 import { getCachedPhoto } from "@/features/fridge/model/photo-cache";
 import { createProduct, updateProduct } from "@/features/fridge/model/products-repository";
 import { productFormSchema, type ProductFormValues } from "@/features/fridge/model/product-schema";
-import { useOnlineStatus } from "@/features/fridge/model/use-online-status";
+import { useOfflineState } from "@/shared/lib/use-offline-state";
 import type { Product } from "@/features/fridge/model/types";
 import { PhotoCapture } from "@/features/fridge/ui/photo-capture/photo-capture";
 import styles from "./product-form.module.css";
@@ -80,9 +80,10 @@ export function ProductForm({
   onDone,
 }: ProductFormProps) {
   const { accessToken, refreshSession } = useAuth();
-  const online = useOnlineStatus();
+  const online = !(useOfflineState());
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ key: string | null; url: string | null; error: string | null }>(
     {
       key: product?.imageKey ?? null,
@@ -166,10 +167,16 @@ export function ProductForm({
       );
 
       setPhoto({ key, url: localUrl, error: null });
-    } catch {
+    } catch (error) {
       URL.revokeObjectURL(localUrl);
       objectUrls.current = objectUrls.current.filter((url) => url !== localUrl);
-      setPhoto({ ...previous, error: "Ошибка загрузки фото" });
+      setPhoto({
+        ...previous,
+        error:
+          error instanceof ProductImageError || error instanceof TypeError
+            ? error.message
+            : "Ошибка загрузки фото",
+      });
     } finally {
       setPhotoUploading(false);
     }
@@ -196,11 +203,19 @@ export function ProductForm({
       imageKey: photo.key,
     };
 
-    if (product) {
-      await updateProduct(userId, product.id, draft);
-    } else {
-      await createProduct(userId, draft);
-      reset(createDefaultValues());
+    setSaveError(null);
+
+    try {
+      if (product) {
+        await updateProduct(userId, product.id, draft);
+      } else {
+        await createProduct(userId, draft);
+        reset(createDefaultValues());
+      }
+    } catch (error) {
+      console.error("Не удалось сохранить продукт", error);
+      setSaveError("Не удалось сохранить продукт. Попробуйте ещё раз.");
+      return;
     }
 
     onDone();
@@ -255,6 +270,7 @@ export function ProductForm({
           </div>
           {errors.name ? <p className={styles.error}>{errors.name.message}</p> : null}
           {photo.error ? <p className={styles.error}>{photo.error}</p> : null}
+          {photoUploading ? <p className={styles.hint}>Загружаем фото…</p> : null}
 
           <div className={styles.field}>
             <label className={styles.label} htmlFor="product-expires-at">
@@ -392,12 +408,19 @@ export function ProductForm({
         </div>
 
         <div className={styles.footer}>
+          {saveError ? (
+            <p className={styles.footerError} role="alert">
+              {saveError}
+            </p>
+          ) : null}
           <Button type="submit" variant="primary" disabled={isSubmitting || photoUploading}>
-            {isSubmitting
-              ? product
-                ? "Сохраняем…"
-                : "Добавляем…"
-              : (submitLabel ?? (product ? "Сохранить" : "Добавить в холодильник"))}
+            {photoUploading
+              ? "Загружаем фото…"
+              : isSubmitting
+                ? product
+                  ? "Сохраняем…"
+                  : "Добавляем…"
+                : (submitLabel ?? (product ? "Сохранить" : "Добавить в холодильник"))}
           </Button>
         </div>
       </form>

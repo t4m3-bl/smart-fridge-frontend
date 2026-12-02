@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useAuth } from "@/features/auth/model/auth-context";
 import { Button } from "@/shared/ui/button";
 import { Icon } from "@/shared/ui/icon";
-import { BottomSheet } from "@/features/fridge/ui/bottom-sheet";
+import { BottomSheet } from "@/shared/ui/bottom-sheet";
 import { FullScreenSheet } from "@/features/fridge/ui/full-screen-sheet/full-screen-sheet";
 import { PhotoCapture } from "@/features/fridge/ui/photo-capture/photo-capture";
 import { ProductForm } from "@/features/fridge/ui/product-form/product-form";

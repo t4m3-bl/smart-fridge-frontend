@@ -7,6 +7,9 @@ import { useAuth } from "@/features/auth/model/auth-context";
 import { useProducts } from "@/features/fridge/model/use-products";
 import { useSyncStatus } from "@/features/fridge/model/sync-provider";
 import { getProductStatus } from "@/features/fridge/model/product-status";
+import { describeSync } from "@/features/fridge/model/sync-status";
+import { useOfflineState } from "@/shared/lib/use-offline-state";
+import { useSettings } from "@/features/settings/model/settings-context";
 import { AddProductButton } from "@/features/fridge/ui/add-product-button/add-product-button";
 import { ConflictSheet } from "@/features/fridge/ui/conflict-sheet/conflict-sheet";
 import { EmptyFridge } from "@/features/fridge/ui/empty-fridge";
@@ -26,24 +29,40 @@ import {formatProducts} from "@/shared/lib/format/pluralize";
 
 type FridgeScreenProps = {
   email: string | null;
-  isOffline: boolean;
 };
 
-export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
+export function FridgeScreen({ email }: FridgeScreenProps) {
   const { userId } = useAuth();
+  const offline = useOfflineState();
+  const { settings } = useSettings();
   const products = useProducts(userId);
   const sync = useSyncStatus();
   const [search, setSearch] = useState("");
   const [chip, setChip] = useState<ChipId>("all");
   const [filters, setFilters] = useState<FridgeFilters>(EMPTY_FILTERS);
+  const [draftFilters, setDraftFilters] = useState<FridgeFilters>(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
 
   const avatarLetter = email?.trim().charAt(0).toUpperCase() || null;
 
+  const openFilters = () => {
+    setDraftFilters(filters);
+    setFiltersOpen(true);
+  };
+
+  const applyFilters = () => {
+    setFilters(draftFilters);
+    setFiltersOpen(false);
+  };
+
   const items = useMemo(
-    () => (products ?? []).map((product) => ({ product, status: getProductStatus(product) })),
-    [products],
+    () =>
+      (products ?? []).map((product) => ({
+        product,
+        status: getProductStatus(product, settings.indicators),
+      })),
+    [products, settings.indicators],
   );
 
   const counts = useMemo(
@@ -71,31 +90,16 @@ export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
       .sort((a, b) => a.status.daysLeft - b.status.daysLeft);
   }, [chip, filters, items, search]);
 
-  const syncState =
-    sync.conflicts > 0
-      ? "conflict"
-      : isOffline
-        ? "offline"
-        : sync.status === "error"
-          ? "error"
-          : sync.status === "syncing"
-            ? "syncing"
-            : sync.pending > 0
-              ? "pending"
-              : "synced";
+  const countForFilters = (draft: FridgeFilters) =>
+    items.filter(
+      ({ product, status }) =>
+        (chip === "all" || status.status === chip) &&
+        matchesFilters(product, draft) &&
+        matchesSearch(product, search),
+    ).length;
 
-  const syncLabel =
-    sync.conflicts > 0
-      ? `Конфликты · ${sync.conflicts}`
-      : isOffline
-        ? "Офлайн · изменения сохранятся"
-        : sync.status === "error"
-          ? `Не удалось синхронизировать${sync.pending > 0 ? ` · ${sync.pending}` : ""}`
-          : sync.status === "syncing"
-            ? "Синхронизируем…"
-            : sync.pending > 0
-              ? `Ждут отправки · ${sync.pending}`
-              : "Синхронизировано";
+  const syncInfo = describeSync(sync, offline);
+  const [expiringColor, endingColor] = settings.indicators;
 
   const isLoading = products === undefined;
 
@@ -103,17 +107,19 @@ export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
     <main className={styles.screen}>
       <div className={styles.inner}>
         <header className={styles.header}>
-          <p className={styles.status} data-state={syncState}>
+          <p className={styles.status} data-state={syncInfo.state}>
             <Icon
               name={
-                syncState === "offline" || syncState === "error" || syncState === "conflict"
+                syncInfo.state === "offline" ||
+                syncInfo.state === "error" ||
+                syncInfo.state === "conflict"
                   ? "cloud-off"
                   : "check"
               }
               size={13}
               className={styles.statusIcon}
             />
-            <span>{syncLabel}</span>
+            <span>{syncInfo.label}</span>
           </p>
 
           <div className={styles.headerActions}>
@@ -147,10 +153,16 @@ export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
           <ProductSearch
             value={search}
             onChange={setSearch}
-            onFilterClick={() => setFiltersOpen(true)}
+            onFilterClick={openFilters}
             filtersActive={hasActiveFilters(filters)}
           />
-          <ProductChips active={chip} onChange={setChip} counts={counts} />
+          <ProductChips
+            active={chip}
+            onChange={setChip}
+            counts={counts}
+            expiringColor={expiringColor?.color}
+            endingColor={endingColor?.color}
+          />
         </div>
 
         {isLoading ? (
@@ -185,10 +197,11 @@ export function FridgeScreen({ email, isOffline }: FridgeScreenProps) {
       <FilterSheet
         open={filtersOpen}
         onClose={() => setFiltersOpen(false)}
-        value={filters}
-        onChange={setFilters}
-        onReset={() => setFilters(EMPTY_FILTERS)}
-        count={visibleItems.length}
+        value={draftFilters}
+        onChange={setDraftFilters}
+        onReset={() => setDraftFilters(EMPTY_FILTERS)}
+        onApply={applyFilters}
+        count={countForFilters(draftFilters)}
       />
 
       <ConflictSheet open={conflictsOpen} onClose={() => setConflictsOpen(false)} />

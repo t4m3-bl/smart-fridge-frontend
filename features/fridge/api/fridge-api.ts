@@ -121,14 +121,30 @@ export function prepareProductImageUploads(
   );
 }
 
-export async function putProductImage(target: ProductImageUploadTargetDto, body: Blob) {
-  const response = await fetch(target.uploadUrl, {
-    method: "PUT",
-    headers: target.requiredHeaders,
-    body,
-  });
+const IMAGE_UPLOAD_TIMEOUT_MS = 15_000;
 
-  if (!response.ok) {
-    throw new Error(`Image upload failed: ${response.status}`);
+export async function putProductImage(target: ProductImageUploadTargetDto, body: Blob) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), IMAGE_UPLOAD_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(target.uploadUrl, {
+      method: "PUT",
+      headers: target.requiredHeaders,
+      body,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new Error(`Image upload failed: ${response.status}`);
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new TypeError("Превышено время ожидания загрузки фото");
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
 }

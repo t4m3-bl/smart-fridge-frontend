@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Icon } from "@/shared/ui/icon";
 import { useAuth } from "@/features/auth/model/auth-context";
+import { useSettings } from "@/features/settings/model/settings-context";
 import { useProducts } from "@/features/fridge/model/use-products";
 import { getExpiryDate, getProductStatus } from "@/features/fridge/model/product-status";
 import { formatDayMonth, formatShortDate, parseDateValue } from "@/features/fridge/model/dates";
@@ -23,6 +24,7 @@ interface ProductDetailsProps {
 
 export function ProductDetails({ id }: ProductDetailsProps) {
   const { userId } = useAuth();
+  const { settings } = useSettings();
   const products = useProducts(userId);
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -59,7 +61,7 @@ export function ProductDetails({ id }: ProductDetailsProps) {
     );
   }
 
-  const status = getProductStatus(product);
+  const status = getProductStatus(product, settings.indicators);
   const expiry = getExpiryDate(product);
   const subtitle = [product.quantity, getCategoryLabel(product.category)]
     .filter(Boolean)
@@ -81,6 +83,10 @@ export function ProductDetails({ id }: ProductDetailsProps) {
     await removeProduct(userId, product.id);
     router.replace("/fridge");
   };
+
+  const statusStyle = status.color
+    ? ({ "--status-color": status.color } as CSSProperties)
+    : undefined;
 
   return (
     <main className={styles.screen}>
@@ -104,7 +110,7 @@ export function ProductDetails({ id }: ProductDetailsProps) {
         {subtitle ? <p className={styles.subtitle}>{subtitle}</p> : null}
 
         <div className={styles.statusRow}>
-          <span className={styles.badge} data-status={status.status}>
+          <span className={styles.badge} data-status={status.status} style={statusStyle}>
             <span className={styles.dot} />
             <span className={styles.badgeLabel}>{status.label}</span>
           </span>

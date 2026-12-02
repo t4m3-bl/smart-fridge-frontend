@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import type { CSSProperties } from "react";
 import styles from "./product-chips.module.css";
 
 export type ChipId = "all" | "expiring" | "ending";
@@ -15,17 +16,40 @@ interface ProductChipsProps {
   active: ChipId;
   onChange: (id: ChipId) => void;
   counts: { all: number; expiring: number; ending: number };
+  expiringColor?: string;
+  endingColor?: string;
 }
 
-export function ProductChips({ active, onChange, counts }: ProductChipsProps) {
+export function ProductChips({
+  active,
+  onChange,
+  counts,
+  expiringColor,
+  endingColor,
+}: ProductChipsProps) {
   const chips: Chip[] = [
     { id: "all", label: "Все продукты", count: counts.all },
-    { id: "expiring", label: "Скоро испортится", count: counts.expiring, tone: "danger" },
-    { id: "ending", label: "Подходит к концу", count: counts.ending, tone: "warning" },
+    {
+      id: "expiring",
+      label: "Скоро испортится",
+      count: counts.expiring,
+      tone: "danger",
+    },
+    {
+      id: "ending",
+      label: "Подходит к концу",
+      count: counts.ending,
+      tone: "warning",
+    },
   ];
 
+  const colorStyle = {
+    "--chip-expiring": expiringColor,
+    "--chip-ending": endingColor,
+  } as CSSProperties;
+
   return (
-    <div className={styles.chips}>
+    <div className={styles.chips} style={colorStyle}>
       {chips.map((chip) => (
         <button
           key={chip.id}
@@ -35,7 +59,7 @@ export function ProductChips({ active, onChange, counts }: ProductChipsProps) {
           aria-pressed={active === chip.id}
         >
           {chip.tone ? (
-            <span className={[styles.dot, chip.tone === "danger" ? styles.dotDanger : styles.dotWarning].join(" ")} />
+            <span className={styles.dot} data-tone={chip.tone} />
           ) : null}
           <span className={styles.chipLabel}>{chip.label}</span>
           <span className={styles.chipCount}>{chip.count}</span>
