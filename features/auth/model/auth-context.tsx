@@ -29,6 +29,8 @@ const REFRESH_LEEWAY_MS = 60_000;
 
 const OFFLINE_RETRY_MS = 30_000;
 
+const BOOTSTRAP_TIMEOUT_MS = 12_000;
+
 export function AuthProvider({ children }: PropsWithChildren) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
@@ -52,10 +54,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setStatus("unauthenticated");
   }, []);
 
-  const storeSession = useCallback((token: string, expiresIn: number) => {
+  const storeSession = useCallback((token: string, expiresIn: number, emailOverride?: string | null) => {
     hasLocalSessionRef.current = true;
     clearPendingLogout();
-    const session = saveStoredSession(token);
+    const session = saveStoredSession(token, emailOverride);
     setUserId(session.userId);
     setEmail(session.email);
     setAccessToken(token);
@@ -125,15 +127,50 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     hasLocalSessionRef.current = storedSession !== null;
 
-    return (async () => {
-      if (hasPendingLogout()) {
+    const hadPendingLogout = hasPendingLogout();
+    const versionAtStart = sessionVersionRef.current;
+
+    const work = (async () => {
+      if (hadPendingLogout) {
         await flushPendingLogout();
         return;
       }
 
       await refreshSession();
     })();
-  }, [flushPendingLogout, refreshSession]);
+
+    let timer: number | undefined;
+
+    const watchdog = new Promise<void>((resolve) => {
+      timer = window.setTimeout(() => {
+        if (sessionVersionRef.current !== versionAtStart) {
+          resolve();
+          return;
+        }
+
+        if (!hadPendingLogout && hasLocalSessionRef.current) {
+          const fallback = readStoredSession();
+
+          setUserId(fallback?.userId ?? null);
+          setEmail(fallback?.email ?? null);
+          setIsOffline(true);
+          setStatus("authenticated");
+        } else {
+          clearSession();
+        }
+
+        resolve();
+      }, BOOTSTRAP_TIMEOUT_MS);
+    });
+
+    return (async () => {
+      try {
+        await Promise.race([work, watchdog]);
+      } finally {
+        window.clearTimeout(timer);
+      }
+    })();
+  }, [clearSession, flushPendingLogout, refreshSession]);
 
   useEffect(() => {
     void bootstrap();
@@ -218,7 +255,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     async (credentials: Credentials) => {
       sessionVersionRef.current += 1;
       const result = await signIn(credentials);
-      storeSession(result.accessToken, result.expiresIn);
+      storeSession(result.accessToken, result.expiresIn, credentials.email);
     },
     [storeSession],
   );
@@ -227,7 +264,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     async (credentials: Credentials) => {
       sessionVersionRef.current += 1;
       const result = await signUp(credentials);
-      storeSession(result.accessToken, result.expiresIn);
+      storeSession(result.accessToken, result.expiresIn, credentials.email);
     },
     [storeSession],
   );

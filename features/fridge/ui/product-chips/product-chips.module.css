@@ -45,12 +45,12 @@
   border-radius: 4px;
 }
 
-.dotDanger {
-  background: var(--danger);
+.dot[data-tone="danger"] {
+  background: var(--chip-expiring, var(--danger));
 }
 
-.dotWarning {
-  background: var(--warning);
+.dot[data-tone="warning"] {
+  background: var(--chip-ending, var(--warning));
 }
 
 .chipCount {

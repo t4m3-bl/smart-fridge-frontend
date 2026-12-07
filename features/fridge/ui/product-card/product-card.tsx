@@ -1,4 +1,5 @@
 ﻿import Link from "next/link";
+import type { CSSProperties } from "react";
 import type { Product } from "@/features/fridge/model/types";
 import type { ProductStatusInfo } from "@/features/fridge/model/product-status";
 import { Icon } from "@/shared/ui/icon";
@@ -11,6 +12,10 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product, status }: ProductCardProps) {
+  const statusStyle = status.color
+    ? ({ "--status-color": status.color } as CSSProperties)
+    : undefined;
+
   return (
     <Link
       href={`/fridge/${product.id}`}
@@ -33,7 +38,7 @@ export function ProductCard({ product, status }: ProductCardProps) {
           {product.quantity ? <span className={styles.quantity}>{product.quantity}</span> : null}
         </div>
 
-        <div className={styles.statusRow}>
+        <div className={styles.statusRow} style={statusStyle}>
           <span className={styles.dot} />
           <span className={styles.statusLabel}>{status.label}</span>
           <span className={styles.statusDetail}>{status.detail}</span>

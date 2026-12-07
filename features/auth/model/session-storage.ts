@@ -91,9 +91,16 @@ export function readStoredSession(): LocalSession | null {
   }
 }
 
-export function saveStoredSession(accessToken: string): LocalSession {
+export function saveStoredSession(accessToken: string, emailOverride?: string | null): LocalSession {
+  const identity = decodeTokenIdentity(accessToken);
+  const previous = readStoredSession();
+  const sameUser =
+    identity.userId !== null && previous !== null && previous.userId === identity.userId;
+  const email = identity.email ?? emailOverride ?? (sameUser ? previous.email : null);
+
   const session: LocalSession = {
-    ...decodeTokenIdentity(accessToken),
+    userId: identity.userId,
+    email,
     savedAt: Date.now(),
   };
 
