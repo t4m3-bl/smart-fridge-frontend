@@ -19,6 +19,7 @@ import {
   settingsToPatch,
   type UserSettings,
 } from "./settings";
+import { ensurePushBinding } from "./push-notifications";
 import { readCachedSettings, writeCachedSettings } from "./settings-storage";
 
 interface SettingsContextValue {
@@ -44,6 +45,7 @@ export function SettingsProvider({ children }: PropsWithChildren) {
   const userIdRef = useRef<string | null>(userId);
   const tokenRef = useRef<string | null>(accessToken);
   const loadFailedRef = useRef(false);
+  const pushSyncRef = useRef<string | null>(null);
   const helpersRef = useRef<AuthRequestHelpers>({
     getAccessToken: () => tokenRef.current,
     refreshSession,
@@ -144,12 +146,55 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       if (loadFailedRef.current) {
         void load(userId);
       }
+
+      if (settingsRef.current.hasNotifications) {
+        pushSyncRef.current = null;
+        void ensurePushBinding(userId, helpersRef.current);
+      }
     };
 
     window.addEventListener("online", handleOnline);
 
     return () => window.removeEventListener("online", handleOnline);
   }, [load, status, userId]);
+
+  useEffect(() => {
+    if (status !== "authenticated" || !userId || loadedFor !== userId) {
+      return;
+    }
+
+    const syncKey = `${userId}:${settingsRef.current.hasNotifications}`;
+
+    if (pushSyncRef.current === syncKey) {
+      return;
+    }
+
+    pushSyncRef.current = syncKey;
+
+    if (settingsRef.current.hasNotifications) {
+      void ensurePushBinding(userId, helpersRef.current);
+    }
+  }, [loadedFor, status, userId]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+      return;
+    }
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "PUSH_SUBSCRIPTION_CHANGED") {
+        return;
+      }
+
+      if (userId && settingsRef.current.hasNotifications) {
+        void ensurePushBinding(userId, helpersRef.current);
+      }
+    };
+
+    navigator.serviceWorker.addEventListener("message", handleMessage);
+
+    return () => navigator.serviceWorker.removeEventListener("message", handleMessage);
+  }, [userId]);
 
   const save = useCallback(
     async (next: UserSettings) => {

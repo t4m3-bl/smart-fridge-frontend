@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v5";
 const IS_DEV = new URL(self.location.href).searchParams.get("dev") === "1";
 
 const PRECACHE = `smart-fridge-precache-${CACHE_VERSION}`;
@@ -153,14 +153,35 @@ self.addEventListener("push", (event) => {
       : "Проверьте продукты в холодильнике.";
   const url =
     typeof payload.url === "string" && payload.url ? payload.url : "/fridge";
+  const tag =
+    typeof payload.tag === "string" && payload.tag
+      ? payload.tag
+      : "daily-summary";
 
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
       icon: "/fridge192.png",
       badge: "/fridge192.png",
+      tag,
       data: { url },
+      timestamp: Date.now(),
     }),
+  );
+});
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+
+      windows.forEach((client) =>
+        client.postMessage({ type: "PUSH_SUBSCRIPTION_CHANGED" }),
+      );
+    })(),
   );
 });
 

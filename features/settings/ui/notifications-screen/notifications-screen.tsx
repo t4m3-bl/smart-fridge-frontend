@@ -15,6 +15,7 @@ import {
   type UserSettings,
 } from "../../model/settings";
 import { useDeviceTimezone } from "../../model/use-device-timezone";
+import { usePushNotifications } from "../../model/use-push-notifications";
 import { ColorPaletteSheet } from "../color-palette-sheet/color-palette-sheet";
 import styles from "../settings.module.css";
 
@@ -82,6 +83,7 @@ export function NotificationsScreen() {
 function NotificationsForm() {
   const { settings, save, saving, error } = useSettings();
   const offline = useOfflineState();
+  const push = usePushNotifications();
   const [draft, setDraft] = useState<UserSettings>(settings);
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -145,6 +147,70 @@ function NotificationsForm() {
   const visibleError = formError ?? error;
   const canSave = dirty && !saving && !offline;
 
+  const handleToggle = () => {
+    if (push.busy) {
+      return;
+    }
+
+    if (draft.hasNotifications) {
+      update({ hasNotifications: false });
+      void push.disable();
+      return;
+    }
+
+    if (!push.supported || push.permission === "denied" || push.needsIosInstall) {
+      update({ hasNotifications: false });
+      return;
+    }
+
+    update({ hasNotifications: true });
+    void push.enable().then((ok) => {
+      if (!ok) {
+        update({ hasNotifications: false });
+      }
+    });
+  };
+
+  const pushNote = (() => {
+    if (push.needsIosInstall) {
+      return "На iPhone уведомления работают только в приложении, добавленном на экран «Домой».";
+    }
+
+    if (!push.supported) {
+      return "Этот браузер не поддерживает уведомления.";
+    }
+
+    if (push.permission === "denied") {
+      return "Уведомления запрещены в настройках браузера. Разрешите их для этого сайта, чтобы получать сводку.";
+    }
+
+    if (push.busy) {
+      return draft.hasNotifications ? "Подключаем это устройство…" : "Отключаем уведомления…";
+    }
+
+    if (!draft.hasNotifications) {
+      return "Включите сводку, чтобы получать уведомления на этом устройстве.";
+    }
+
+    if (!settings.hasNotifications) {
+      return "Нажмите «Сохранить», чтобы включить ежедневную сводку.";
+    }
+
+    if (push.linked) {
+      return "Сводка будет приходить на это устройство раз в день.";
+    }
+
+    return "Это устройство ещё не подключено к сводке.";
+  })();
+
+  const canConnectPush =
+    push.supported &&
+    !push.needsIosInstall &&
+    push.permission !== "denied" &&
+    !push.linked &&
+    !push.busy &&
+    draft.hasNotifications;
+
   return (
     <main className={styles.screen}>
       <div className={styles.inner}>
@@ -175,7 +241,8 @@ function NotificationsForm() {
               aria-checked={draft.hasNotifications}
               aria-label="Ежедневная сводка"
               className={`${styles.switch} ${draft.hasNotifications ? styles.switchOn : ""}`}
-              onClick={() => update({ hasNotifications: !draft.hasNotifications })}
+              onClick={handleToggle}
+              disabled={push.busy}
             >
               <span className={styles.switchKnob} />
             </button>
@@ -197,6 +264,19 @@ function NotificationsForm() {
               aria-label="Время ежедневной сводки"
             />
           </label>
+        </div>
+
+        <div className={styles.pushNote} data-state={push.error ? "error" : undefined}>
+          <p>{push.error ?? pushNote}</p>
+          {canConnectPush ? (
+            <button
+              type="button"
+              className={styles.pushAction}
+              onClick={() => void push.enable()}
+            >
+              Подключить
+            </button>
+          ) : null}
         </div>
 
         <p className={styles.timezoneNote}>

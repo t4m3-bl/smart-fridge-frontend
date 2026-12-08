@@ -67,6 +67,21 @@ export function fromProductDto(dto: ProductDto, userId: string): Product {
   };
 }
 
+export function isSameProduct(local: Product, dto: ProductDto): boolean {
+  return (
+    local.name === dto.name &&
+    getServerCategoryId(local.category) === dto.categoryId &&
+    local.description === (dto.description ?? null) &&
+    local.quantity === (dto.quantity ?? null) &&
+    local.imageKey === (dto.imageKey ?? null) &&
+    local.manufacturedAt === dateOnly(dto.manufacturedAt) &&
+    local.expiresAt === toDateOnly(dto.expiresAt) &&
+    local.openedAt === dateOnly(dto.openedAt) &&
+    local.shelfLifeAfterOpening === (dto.shelfLifeAfterOpening ?? null) &&
+    local.version === dto.version
+  );
+}
+
 export function applyServerProduct(local: Product, dto: ProductDto): Product {
   return {
     ...fromProductDto(dto, local.userId),

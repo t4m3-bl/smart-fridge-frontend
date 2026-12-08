@@ -8,7 +8,19 @@ const ORPHAN_MIN_AGE_MS = 15 * 60_000;
 
 const PHOTO_DOWNLOAD_TIMEOUT_MS = 15_000;
 
+const MAX_PARALLEL_DOWNLOADS = 3;
+
+const MAX_MEMORY_PHOTOS = 40;
+
+const photoUrls = new Map<string, string>();
+
+const photoRefs = new Map<string, number>();
+
 let persistRequested = false;
+
+let activeDownloads = 0;
+
+const downloadQueue: Array<() => void> = [];
 
 function requestPersistence() {
   if (persistRequested || typeof navigator === "undefined" || !navigator.storage?.persist) {
@@ -17,6 +29,115 @@ function requestPersistence() {
 
   persistRequested = true;
   void navigator.storage.persist().catch(() => undefined);
+}
+
+export function acquirePhotoUrl(imageKey: string | null | undefined): string | null {
+  if (!imageKey) {
+    return null;
+  }
+
+  const url = photoUrls.get(imageKey);
+
+  if (!url) {
+    return null;
+  }
+
+  photoUrls.delete(imageKey);
+  photoUrls.set(imageKey, url);
+  photoRefs.set(imageKey, (photoRefs.get(imageKey) ?? 0) + 1);
+
+  return url;
+}
+
+export function releasePhotoUrl(imageKey: string | null | undefined) {
+  if (!imageKey) {
+    return;
+  }
+
+  const count = (photoRefs.get(imageKey) ?? 0) - 1;
+
+  if (count > 0) {
+    photoRefs.set(imageKey, count);
+    return;
+  }
+
+  photoRefs.delete(imageKey);
+  trimPhotoUrls();
+}
+
+function trimPhotoUrls() {
+  while (photoUrls.size > MAX_MEMORY_PHOTOS) {
+    let trimmed = false;
+
+    for (const key of photoUrls.keys()) {
+      if (photoRefs.has(key)) {
+        continue;
+      }
+
+      const staleUrl = photoUrls.get(key);
+
+      photoUrls.delete(key);
+
+      if (staleUrl) {
+        URL.revokeObjectURL(staleUrl);
+      }
+
+      trimmed = true;
+      break;
+    }
+
+    if (!trimmed) {
+      return;
+    }
+  }
+}
+
+export function rememberPhotoUrl(imageKey: string, blob: Blob): string {
+  const existing = photoUrls.get(imageKey);
+
+  if (existing) {
+    return existing;
+  }
+
+  const url = URL.createObjectURL(blob);
+
+  photoUrls.set(imageKey, url);
+  trimPhotoUrls();
+
+  return url;
+}
+
+function forgetPhotoUrl(imageKey: string) {
+  const url = photoUrls.get(imageKey);
+
+  photoRefs.delete(imageKey);
+
+  if (!url) {
+    return;
+  }
+
+  photoUrls.delete(imageKey);
+  URL.revokeObjectURL(url);
+}
+
+async function acquireDownloadSlot() {
+  if (activeDownloads < MAX_PARALLEL_DOWNLOADS) {
+    activeDownloads += 1;
+    return;
+  }
+
+  await new Promise<void>((resolve) => downloadQueue.push(resolve));
+  activeDownloads += 1;
+}
+
+function releaseDownloadSlot() {
+  activeDownloads = Math.max(0, activeDownloads - 1);
+
+  const next = downloadQueue.shift();
+
+  if (next) {
+    next();
+  }
 }
 
 export async function getCachedPhoto(imageKey: string | null | undefined): Promise<Blob | null> {
@@ -61,6 +182,8 @@ export async function downloadPhoto(
   imageKey: string,
   userId: string,
 ): Promise<Blob | null> {
+  await acquireDownloadSlot();
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PHOTO_DOWNLOAD_TIMEOUT_MS);
 
@@ -88,6 +211,7 @@ export async function downloadPhoto(
     return null;
   } finally {
     clearTimeout(timer);
+    releaseDownloadSlot();
   }
 }
 
@@ -106,6 +230,8 @@ export async function dropPhotoIfUnused(imageKey: string | null | undefined): Pr
         await db.photos.delete(imageKey);
       }
     });
+
+    forgetPhotoUrl(imageKey);
   } catch (error) {
     console.warn("Не удалось удалить фото из кеша", error);
   }
@@ -120,9 +246,12 @@ export async function collectOrphanPhotos(userId: string): Promise<number> {
     const db = getDb();
 
     return await db.transaction("rw", db.products, db.photos, async () => {
-      const cached = await db.photos.where("userId").equals(userId).toArray();
+      const cachedKeys = (await db.photos
+        .where("userId")
+        .equals(userId)
+        .primaryKeys()) as string[];
 
-      if (cached.length === 0) {
+      if (cachedKeys.length === 0) {
         return 0;
       }
 
@@ -131,13 +260,17 @@ export async function collectOrphanPhotos(userId: string): Promise<number> {
           .map((product) => product.imageKey)
           .filter((key): key is string => Boolean(key)),
       );
-      const now = Date.now();
-      const orphans = cached.filter(
-        (row) => !referenced.has(row.imageKey) && now - row.cachedAt > ORPHAN_MIN_AGE_MS,
+      const staleThreshold = Date.now() - ORPHAN_MIN_AGE_MS;
+      const staleKeys = new Set<string>(
+        (await db.photos.where("cachedAt").below(staleThreshold).primaryKeys()) as string[],
+      );
+      const orphans = cachedKeys.filter(
+        (key) => !referenced.has(key) && staleKeys.has(key),
       );
 
       if (orphans.length > 0) {
-        await db.photos.bulkDelete(orphans.map((row) => row.imageKey));
+        await db.photos.bulkDelete(orphans);
+        orphans.forEach(forgetPhotoUrl);
       }
 
       return orphans.length;
