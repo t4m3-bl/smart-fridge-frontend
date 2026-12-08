@@ -1,12 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/shared/ui/button";
 import { Icon } from "@/shared/ui/icon";
-import { mockRecognizedProduct } from "@/features/fridge/model/recognition-mock";
+import { useAuth } from "@/features/auth/model/auth-context";
+import {
+  describeRecognitionError,
+  recognizeProductPhotos,
+} from "@/features/fridge/model/recognition";
 import type { ProductFormValues } from "@/features/fridge/model/product-schema";
 import styles from "./photo-capture.module.css";
 
 type CameraStep = "front" | "date" | "recognizing";
+
+type RecognitionState = { state: "running" } | { state: "failed"; message: string };
 
 const SCAN_HINTS: Record<Exclude<CameraStep, "recognizing">, { title: string; text: string }> = {
   front: { title: "Снимите лицевую сторону", text: "Чтобы было видно название и объем" },
@@ -18,8 +25,8 @@ const SINGLE_HINT = {
   text: "Снимок появится в карточке",
 } as const;
 
-const RECOGNITION_DELAYS = [900, 1900] as const;
-const FORM_DELAY_MS = 2600;
+const EMPTY_PHOTO_ERROR =
+  "Не удалось прочитать название и срок годности. Попробуйте переснять упаковку или заполните вручную.";
 
 function captureFrame(video: HTMLVideoElement | null): Promise<Blob | null> {
   if (!video || video.videoWidth === 0) {
@@ -63,10 +70,11 @@ export function PhotoCapture(props: PhotoCaptureProps) {
   const single = props.mode === "single";
   const onRecognized = props.mode === "single" ? null : props.onRecognized;
   const { onClose } = props;
+  const { accessToken, refreshSession } = useAuth();
   const [step, setStep] = useState<CameraStep>("front");
   const [cameraFailed, setCameraFailed] = useState(false);
   const [shooting, setShooting] = useState(false);
-  const [resolved, setResolved] = useState(0);
+  const [recognition, setRecognition] = useState<RecognitionState>({ state: "running" });
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const capturing = single || step !== "recognizing";
@@ -108,9 +116,13 @@ export function PhotoCapture(props: PhotoCaptureProps) {
   const [frontUrl, setFrontUrl] = useState<string | null>(null);
   const [dateUrl, setDateUrl] = useState<string | null>(null);
   const objectUrls = useRef<string[]>([]);
+  const frontBlob = useRef<Blob | null>(null);
+  const dateBlob = useRef<Blob | null>(null);
+  const alive = useRef(true);
 
   useEffect(
     () => () => {
+      alive.current = false;
       objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
     },
     [],
@@ -128,20 +140,46 @@ export function PhotoCapture(props: PhotoCaptureProps) {
     return url;
   };
 
-  useEffect(() => {
-    if (step !== "recognizing" || !onRecognized) {
+  const recognize = async () => {
+    if (!onRecognized) {
       return;
     }
 
-    const timers = [
-      ...RECOGNITION_DELAYS.map((delay, index) =>
-        setTimeout(() => setResolved(index + 1), delay),
-      ),
-      setTimeout(() => onRecognized(mockRecognizedProduct()), FORM_DELAY_MS),
-    ];
+    const photos = [frontBlob.current, dateBlob.current].filter(
+      (blob): blob is Blob => blob !== null,
+    );
 
-    return () => timers.forEach(clearTimeout);
-  }, [step, onRecognized]);
+    if (photos.length === 0) {
+      setRecognition({ state: "failed", message: EMPTY_PHOTO_ERROR });
+      return;
+    }
+
+    setRecognition({ state: "running" });
+
+    try {
+      const values = await recognizeProductPhotos(
+        { getAccessToken: () => accessToken, refreshSession },
+        photos,
+      );
+
+      if (!alive.current) {
+        return;
+      }
+
+      if (!values.name && !values.expiresAt) {
+        setRecognition({ state: "failed", message: EMPTY_PHOTO_ERROR });
+        return;
+      }
+
+      onRecognized(values);
+    } catch (error) {
+      if (!alive.current) {
+        return;
+      }
+
+      setRecognition({ state: "failed", message: describeRecognitionError(error) });
+    }
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -181,19 +219,29 @@ export function PhotoCapture(props: PhotoCaptureProps) {
       }
 
       if (step === "front") {
+        frontBlob.current = photo;
         setFrontUrl(rememberUrl(photo));
         setStep("date");
         return;
       }
 
+      dateBlob.current = photo;
       setDateUrl(rememberUrl(photo));
       setStep("recognizing");
+      void recognize();
     } finally {
       setShooting(false);
     }
   };
 
+  const skipDate = () => {
+    setStep("recognizing");
+    void recognize();
+  };
+
   if (props.mode !== "single" && step === "recognizing") {
+    const failed = recognition.state === "failed";
+
     return (
       <div className={styles.root} role="dialog" aria-modal="true" aria-label="Распознавание упаковки">
         <div className={styles.inner}>
@@ -214,22 +262,29 @@ export function PhotoCapture(props: PhotoCaptureProps) {
               <Photo thumb={dateUrl} label="фото 2" />
             </div>
 
-            <h1 className={styles.recognitionTitle}>Читаем упаковку…</h1>
-            <p className={styles.recognitionText}>Обычно занимает несколько секунд</p>
+            <h1 className={styles.recognitionTitle}>
+              {failed ? "Не удалось прочитать" : "Читаем упаковку…"}
+            </h1>
+            <p
+              className={styles.recognitionText}
+              role={failed ? "alert" : undefined}
+            >
+              {failed ? recognition.message : "Обычно занимает несколько секунд"}
+            </p>
 
             <div className={styles.group}>
               <div className={styles.row}>
                 <span className={styles.rowLabel}>Название</span>
-                {resolved >= 1 ? (
-                  <Icon name="check" size={20} className={styles.check} />
+                {failed ? (
+                  <span className={styles.rowValue}>—</span>
                 ) : (
                   <span className={styles.spinner} />
                 )}
               </div>
               <div className={styles.row}>
                 <span className={styles.rowLabel}>Срок годности</span>
-                {resolved >= 2 ? (
-                  <Icon name="check" size={20} className={styles.check} />
+                {failed ? (
+                  <span className={styles.rowValue}>—</span>
                 ) : (
                   <span className={styles.spinner} />
                 )}
@@ -243,9 +298,20 @@ export function PhotoCapture(props: PhotoCaptureProps) {
             </div>
 
             <footer className={styles.recognitionFooter}>
-              <button type="button" className={styles.manual} onClick={props.onManual}>
-                Ввести вручную
-              </button>
+              {failed ? (
+                <div className={styles.footerActions}>
+                  <Button type="button" variant="primary" onClick={() => void recognize()}>
+                    Повторить
+                  </Button>
+                  <button type="button" className={styles.manual} onClick={props.onManual}>
+                    Ввести вручную
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className={styles.manual} onClick={props.onManual}>
+                  Ввести вручную
+                </button>
+              )}
             </footer>
           </div>
         </div>
@@ -289,7 +355,7 @@ export function PhotoCapture(props: PhotoCaptureProps) {
             )}
 
             {!single && step === "date" ? (
-              <button type="button" className={styles.next} onClick={() => setStep("recognizing")}>
+              <button type="button" className={styles.next} onClick={skipDate}>
                 Далее
               </button>
             ) : (
