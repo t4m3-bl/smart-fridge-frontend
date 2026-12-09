@@ -8,6 +8,7 @@ import {
   describeRecognitionError,
   recognizeProductPhotos,
 } from "@/features/fridge/model/recognition";
+import { uploadProductPhoto } from "@/features/fridge/model/product-images";
 import type { ProductFormValues } from "@/features/fridge/model/product-schema";
 import styles from "./photo-capture.module.css";
 
@@ -54,7 +55,7 @@ function captureFrame(video: HTMLVideoElement | null): Promise<Blob | null> {
 interface ScanCaptureProps {
   mode?: "scan";
   onClose: () => void;
-  onRecognized: (values: Partial<ProductFormValues>) => void;
+  onRecognized: (values: Partial<ProductFormValues>, photoKey: string | null) => void;
   onManual: () => void;
 }
 
@@ -70,7 +71,7 @@ export function PhotoCapture(props: PhotoCaptureProps) {
   const single = props.mode === "single";
   const onRecognized = props.mode === "single" ? null : props.onRecognized;
   const { onClose } = props;
-  const { accessToken, refreshSession } = useAuth();
+  const { accessToken, refreshSession, userId } = useAuth();
   const [step, setStep] = useState<CameraStep>("front");
   const [cameraFailed, setCameraFailed] = useState(false);
   const [shooting, setShooting] = useState(false);
@@ -140,6 +141,26 @@ export function PhotoCapture(props: PhotoCaptureProps) {
     return url;
   };
 
+  const uploadProductShot = async (): Promise<string | null> => {
+    const blob = frontBlob.current;
+
+    if (!blob || !userId) {
+      return null;
+    }
+
+    try {
+      return await uploadProductPhoto(
+        { getAccessToken: () => accessToken, refreshSession },
+        blob,
+        userId,
+      );
+    } catch {
+      // Фото продукта необязательно: если загрузка не удалась, всё равно
+      // показываем форму с распознанными полями.
+      return null;
+    }
+  };
+
   const recognize = async () => {
     if (!onRecognized) {
       return;
@@ -171,7 +192,13 @@ export function PhotoCapture(props: PhotoCaptureProps) {
         return;
       }
 
-      onRecognized(values);
+      const photoKey = await uploadProductShot();
+
+      if (!alive.current) {
+        return;
+      }
+
+      onRecognized(values, photoKey);
     } catch (error) {
       if (!alive.current) {
         return;

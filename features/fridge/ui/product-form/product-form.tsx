@@ -68,6 +68,7 @@ interface ProductFormProps {
   userId: string;
   product?: Product;
   initialValues?: Partial<ProductFormValues>;
+  initialPhotoKey?: string | null;
   submitLabel?: string;
   onDone: () => void;
 }
@@ -76,17 +77,19 @@ export function ProductForm({
   userId,
   product,
   initialValues,
+  initialPhotoKey,
   submitLabel,
   onDone,
 }: ProductFormProps) {
   const { accessToken, refreshSession } = useAuth();
   const online = !(useOfflineState());
+  const initialImageKey = product?.imageKey ?? initialPhotoKey ?? null;
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ key: string | null; url: string | null; error: string | null }>(
     {
-      key: product?.imageKey ?? null,
+      key: initialImageKey,
       url: product?.imageUrl ?? null,
       error: null,
     },
@@ -101,7 +104,7 @@ export function ProductForm({
   );
 
   useEffect(() => {
-    const imageKey = product?.imageKey;
+    const imageKey = initialImageKey;
 
     if (!imageKey) {
       return;
@@ -127,7 +130,7 @@ export function ProductForm({
     return () => {
       cancelled = true;
     };
-  }, [product?.imageKey]);
+  }, [initialImageKey]);
 
   const {
     register,
