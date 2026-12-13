@@ -22,6 +22,7 @@ import {
   readStoredSession,
   saveStoredSession,
 } from "./session-storage";
+import { discardAllPushBindings } from "@/shared/pwa/push";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -52,6 +53,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setEmail(null);
     setIsOffline(false);
     setStatus("unauthenticated");
+    void discardAllPushBindings();
   }, []);
 
   const storeSession = useCallback((token: string, expiresIn: number, emailOverride?: string | null) => {

@@ -27,3 +27,22 @@ export function getDb(): FridgeDatabase {
 
   return instance;
 }
+
+export async function reopenDb(): Promise<void> {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  const db = getDb();
+
+  try {
+    db.close();
+  } catch {
+  }
+
+  try {
+    await db.open();
+  } catch (error) {
+    console.warn("Не удалось переоткрыть локальную базу", error);
+  }
+}

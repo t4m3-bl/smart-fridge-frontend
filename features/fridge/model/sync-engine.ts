@@ -9,7 +9,12 @@ import {
   type ProductBatchResultDto,
 } from "../api/fridge-api";
 import { getDb } from "./db";
-import { applyServerProduct, fromProductDto, toProductFields } from "./product-mapper";
+import {
+  applyServerProduct,
+  fromProductDto,
+  isSameProduct,
+  toProductFields,
+} from "./product-mapper";
 import { collectOrphanPhotos, dropPhotoIfUnused } from "./photo-cache";
 import type { OutboxEntry } from "./types";
 
@@ -28,6 +33,8 @@ const MAX_ATTEMPT = 12;
 const BATCH_LIMIT = 100;
 const MAX_ROUNDS = 5;
 const FOLLOW_UP_MS = 500;
+
+const WAKE_PULL_MIN_INTERVAL_MS = 60_000;
 
 function isRetryable(error: unknown): boolean {
   if (isNetworkError(error)) {
@@ -152,9 +159,22 @@ class SyncEngine {
   };
 
   private handleVisibility = () => {
-    if (document.visibilityState === "visible") {
-      this.handleWake();
+    if (document.visibilityState !== "visible") {
+      return;
     }
+
+    const { lastSyncedAt, pending, conflicts } = this.snapshot;
+    const hasWork = pending > 0 || conflicts > 0;
+
+    if (
+      !hasWork &&
+      lastSyncedAt !== null &&
+      Date.now() - lastSyncedAt < WAKE_PULL_MIN_INTERVAL_MS
+    ) {
+      return;
+    }
+
+    this.handleWake();
   };
 
   private attach() {
@@ -353,6 +373,17 @@ class SyncEngine {
   }
 
   private publish(snapshot: SyncSnapshot) {
+    const previous = this.snapshot;
+
+    if (
+      previous.status === snapshot.status &&
+      previous.pending === snapshot.pending &&
+      previous.conflicts === snapshot.conflicts &&
+      previous.lastSyncedAt === snapshot.lastSyncedAt
+    ) {
+      return;
+    }
+
     this.snapshot = snapshot;
     this.listeners.forEach((listener) => listener());
   }
@@ -527,6 +558,9 @@ async function pull(userId: string, helpers: AuthRequestHelpers): Promise<Set<st
   const db = getDb();
   const remote = await fetchProducts(helpers);
   const remoteIds = new Set(remote.map((dto) => dto.id));
+  const cachedPhotoKeys = new Set<string>(
+    (await db.photos.where("userId").equals(userId).primaryKeys()) as string[],
+  );
 
   await db.transaction("rw", db.products, db.outbox, async () => {
     const entries = await db.outbox.where("userId").equals(userId).toArray();
@@ -545,7 +579,16 @@ async function pull(userId: string, helpers: AuthRequestHelpers): Promise<Set<st
       }
 
       if (productsWithOutbox.has(dto.id)) {
-        await db.products.update(local.id, { version: dto.version });
+        if (local.version !== dto.version) {
+          await db.products.update(local.id, { version: dto.version });
+        }
+
+        continue;
+      }
+
+      const photoReady = !dto.imageKey || cachedPhotoKeys.has(dto.imageKey);
+
+      if (photoReady && isSameProduct(local, dto)) {
         continue;
       }
 
