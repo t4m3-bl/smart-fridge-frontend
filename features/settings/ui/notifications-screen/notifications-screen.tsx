@@ -81,31 +81,50 @@ export function NotificationsScreen() {
 }
 
 function NotificationsForm() {
-  const { settings, save, saving, error } = useSettings();
+  const { settings, save, saving, error, remoteVersion } = useSettings();
   const offline = useOfflineState();
   const push = usePushNotifications();
-  const [draft, setDraft] = useState<UserSettings>(settings);
+  const [edits, setEdits] = useState<{ values: UserSettings; version: number } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [colorPickerIndex, setColorPickerIndex] = useState<number | null>(null);
+
+  const draft = edits?.values ?? settings;
+  const hasRemoteChanges = edits !== null && edits.version !== remoteVersion;
+
+  const applyRemote = () => {
+    setEdits(null);
+    setSaved(false);
+    setFormError(null);
+  };
 
   const deviceTimezone = useDeviceTimezone(draft.timezone);
   const timezoneChanged = deviceTimezone !== settings.timezone;
   const dirty = !settingsEqual(draft, settings) || timezoneChanged;
 
   const update = (patch: Partial<UserSettings>) => {
-    setDraft((previous) => ({ ...previous, ...patch }));
+    setEdits((current) => ({
+      values: { ...(current?.values ?? settings), ...patch },
+      version: current?.version ?? remoteVersion,
+    }));
     setSaved(false);
     setFormError(null);
   };
 
   const updateIndicator = (index: number, patch: Partial<UserSettings["indicators"][number]>) => {
-    setDraft((previous) => ({
-      ...previous,
-      indicators: previous.indicators.map((indicator, indicatorIndex) =>
-        indicatorIndex === index ? { ...indicator, ...patch } : indicator,
-      ),
-    }));
+    setEdits((current) => {
+      const values = current?.values ?? settings;
+
+      return {
+        values: {
+          ...values,
+          indicators: values.indicators.map((indicator, indicatorIndex) =>
+            indicatorIndex === index ? { ...indicator, ...patch } : indicator,
+          ),
+        },
+        version: current?.version ?? remoteVersion,
+      };
+    });
     setSaved(false);
     setFormError(null);
   };
@@ -134,9 +153,9 @@ function NotificationsForm() {
     };
 
     try {
-      const result = await save(next);
+      await save(next);
 
-      setDraft(result);
+      setEdits(null);
       setFormError(null);
       setSaved(true);
     } catch {
@@ -227,6 +246,15 @@ function NotificationsForm() {
           <p className={styles.banner} role="alert">
             {visibleError}
           </p>
+        ) : null}
+
+        {hasRemoteChanges ? (
+          <div className={styles.pushNote}>
+            <p>Настройки изменились на другом устройстве. Можно обновить форму.</p>
+            <button type="button" className={styles.pushAction} onClick={applyRemote}>
+              Обновить
+            </button>
+          </div>
         ) : null}
 
         <div className={styles.group}>
