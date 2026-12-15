@@ -71,11 +71,33 @@
   line-height: 15px;
 }
 
+.nameRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+
 .name {
-  margin: 18px 0 0;
+  min-width: 0;
+  margin: 0;
   font-size: 24px;
   font-weight: 700;
   line-height: 30px;
+}
+
+.openedFlag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 17px;
+  white-space: nowrap;
 }
 
 .subtitle {
@@ -136,6 +158,39 @@
   line-height: 21px;
 }
 
+.openButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 50px;
+  margin-top: 16px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent-tint);
+  color: var(--accent-pressed);
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+
+.openButton:active {
+  background: color-mix(in srgb, var(--accent-tint) 82%, var(--accent-pressed));
+  transform: scale(0.99);
+}
+
+.openButton:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .group {
   margin-top: 16px;
   border-radius: 16px;
@@ -170,7 +225,41 @@
   white-space: nowrap;
 }
 
+.strike {
+  text-decoration: line-through;
+}
+
+.strongValue {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.cancelOpen {
+  align-self: center;
+  margin-top: 24px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.cancelOpen:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cancelOpen:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .delete {
+  align-self: center;
   margin-top: auto;
   padding: 24px 0 8px;
   border: 0;
@@ -181,4 +270,48 @@
   font-weight: 600;
   line-height: 22px;
   cursor: pointer;
+}
+
+.delete:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
+
+.toast {
+  position: fixed;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 32px);
+  max-width: 400px;
+  min-height: 46px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--foreground);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  color: var(--surface);
+  font-size: 15px;
+  line-height: 20px;
+  transform: translateX(-50%);
+  animation: toastIn 180ms ease-out;
+}
+
+.toastIcon {
+  flex-shrink: 0;
+  color: #7fd3a6;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }

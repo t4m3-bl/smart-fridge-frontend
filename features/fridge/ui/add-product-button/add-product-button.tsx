@@ -21,16 +21,19 @@ export function AddProductButton({ className }: AddProductButtonProps) {
   const { userId } = useAuth();
   const [step, setStep] = useState<Step>("closed");
   const [prefill, setPrefill] = useState<Partial<ProductFormValues> | null>(null);
+  const [prefillPhotoKey, setPrefillPhotoKey] = useState<string | null>(null);
 
   const close = () => setStep("closed");
 
   const openManualForm = () => {
     setPrefill(null);
+    setPrefillPhotoKey(null);
     setStep("form");
   };
 
-  const handleRecognized = (values: Partial<ProductFormValues>) => {
+  const handleRecognized = (values: Partial<ProductFormValues>, photoKey: string | null) => {
     setPrefill(values);
+    setPrefillPhotoKey(photoKey);
     setStep("form");
   };
 
@@ -88,6 +91,7 @@ export function AddProductButton({ className }: AddProductButtonProps) {
           <ProductForm
             userId={userId}
             initialValues={prefill ?? undefined}
+            initialPhotoKey={prefillPhotoKey}
             onDone={close}
           />
         ) : null}

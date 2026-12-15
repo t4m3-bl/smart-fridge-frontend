@@ -24,6 +24,7 @@ export interface Product {
 export type ProductDraft = {
   name: string;
   expiresAt: string;
+  manufacturedAt: string | null;
   quantity: string | null;
   category: LocalCategoryId | null;
   openedAt: string | null;

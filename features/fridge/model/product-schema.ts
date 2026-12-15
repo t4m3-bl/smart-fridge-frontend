@@ -8,6 +8,7 @@ export const productFormSchema = z.object({
     .min(1, "Укажите название")
     .max(200, "Слишком длинное название — до 200 символов"),
   expiresAt: z.string().min(1, "Укажите срок годности"),
+  manufacturedAt: z.string().min(1, "Укажите дату производства"),
   quantity: z.string().trim().max(100, "Слишком длинное количество — до 100 символов").optional(),
   packageOpened: z.enum(["closed", "opened"]),
   shelfLifeAfterOpening: z.string(),

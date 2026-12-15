@@ -370,6 +370,13 @@
   text-align: center;
 }
 
+.footerActions {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: center;
+}
+
 .manual {
   padding: 0;
   border: 0;
