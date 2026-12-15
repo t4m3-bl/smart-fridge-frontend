@@ -43,6 +43,7 @@ function createDefaultValues(overrides?: Partial<ProductFormValues>): ProductFor
   return {
     name: overrides?.name ?? "",
     expiresAt: overrides?.expiresAt ?? quickDateLabel(3),
+    manufacturedAt: overrides?.manufacturedAt ?? "",
     quantity: overrides?.quantity ?? "",
     packageOpened: overrides?.packageOpened ?? "closed",
     shelfLifeAfterOpening: overrides?.shelfLifeAfterOpening ?? "none",
@@ -55,6 +56,7 @@ function toFormValues(product: Product): ProductFormValues {
   return {
     name: product.name,
     expiresAt: product.expiresAt,
+    manufacturedAt: product.manufacturedAt ?? "",
     quantity: product.quantity ?? "",
     packageOpened: product.openedAt ? "opened" : "closed",
     shelfLifeAfterOpening:
@@ -197,6 +199,7 @@ export function ProductForm({
     const draft = {
       name: values.name.trim(),
       expiresAt: values.expiresAt,
+      manufacturedAt: values.manufacturedAt,
       quantity: values.quantity?.trim() || null,
       category: values.category === "none" ? null : values.category,
       openedAt: isOpened ? (product?.openedAt ?? toDateInputValue(new Date())) : null,
@@ -274,6 +277,25 @@ export function ProductForm({
           {errors.name ? <p className={styles.error}>{errors.name.message}</p> : null}
           {photo.error ? <p className={styles.error}>{photo.error}</p> : null}
           {photoUploading ? <p className={styles.hint}>Загружаем фото…</p> : null}
+
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="product-manufactured-at">
+              Дата производства<span className={styles.required}> *</span>
+            </label>
+            <div className={styles.dateControl}>
+              <input
+                id="product-manufactured-at"
+                type="date"
+                className={[styles.input, styles.dateInput].join(" ")}
+                aria-invalid={Boolean(errors.manufacturedAt)}
+                {...register("manufacturedAt")}
+              />
+              <Icon name="calendar" size={20} className={styles.dateIcon} />
+            </div>
+            {errors.manufacturedAt ? (
+              <p className={styles.error}>{errors.manufacturedAt.message}</p>
+            ) : null}
+          </div>
 
           <div className={styles.field}>
             <label className={styles.label} htmlFor="product-expires-at">

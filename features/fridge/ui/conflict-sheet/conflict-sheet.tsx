@@ -198,6 +198,7 @@ function comparisonRows(
 ): CompareRow[] {
   return [
     { label: "Название", values: [local?.name ?? "—", server?.name ?? "—"] },
+    { label: "Дата производства", values: [formatDate(local?.manufacturedAt), formatDate(server?.manufacturedAt)] },
     { label: "Годен до", values: [formatDate(local?.expiresAt), formatDate(server?.expiresAt)] },
     { label: "Количество", values: [local?.quantity ?? "—", server?.quantity ?? "—"] },
     { label: "Категория", values: [formatCategory(localCategory), formatCategory(serverCategory)] },

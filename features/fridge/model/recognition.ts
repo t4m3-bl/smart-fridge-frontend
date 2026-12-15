@@ -257,6 +257,7 @@ export function recognitionToFormValues(
 ): Partial<ProductFormValues> {
   const name = data.name?.trim();
   const expiresAt = parseRecognitionDate(data.expiry_date || data.expiryDate);
+  const manufacturedAt = parseRecognitionDate(data.production_date || data.productionDate);
   const category = mapRecognizedCategory(data.category ?? "");
   const values: Partial<ProductFormValues> = {};
 
@@ -266,6 +267,10 @@ export function recognitionToFormValues(
 
   if (expiresAt) {
     values.expiresAt = expiresAt;
+  }
+
+  if (manufacturedAt) {
+    values.manufacturedAt = manufacturedAt;
   }
 
   if (category !== "none") {

@@ -51,7 +51,7 @@ export async function createProduct(userId: string, draft: ProductDraft): Promis
     quantity: draft.quantity,
     imageKey: draft.imageKey,
     imageUrl: null,
-    manufacturedAt: null,
+    manufacturedAt: draft.manufacturedAt,
     expiresAt: draft.expiresAt,
     openedAt: draft.openedAt,
     shelfLifeAfterOpening: draft.shelfLifeAfterOpening,
