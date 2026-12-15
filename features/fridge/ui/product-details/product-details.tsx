@@ -2,17 +2,24 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Icon } from "@/shared/ui/icon";
 import { useAuth } from "@/features/auth/model/auth-context";
 import { useSettings } from "@/features/settings/model/settings-context";
 import { useProducts } from "@/features/fridge/model/use-products";
 import { getExpiryDate, getProductStatus } from "@/features/fridge/model/product-status";
-import { formatDayMonth, formatShortDate, parseDateValue } from "@/features/fridge/model/dates";
+import {
+  addDays,
+  formatDayMonth,
+  formatShortDate,
+  parseDateValue,
+  toDateInputValue,
+} from "@/features/fridge/model/dates";
 import { getCategoryLabel } from "@/features/fridge/model/categories";
-import { removeProduct } from "@/features/fridge/model/products-repository";
+import { removeProduct, updateProduct } from "@/features/fridge/model/products-repository";
 import { ConfirmDialog } from "@/features/fridge/ui/confirm-dialog/confirm-dialog";
 import { FullScreenSheet } from "@/features/fridge/ui/full-screen-sheet/full-screen-sheet";
+import { OpenPackageSheet } from "@/features/fridge/ui/open-package-sheet/open-package-sheet";
 import { ProductForm } from "@/features/fridge/ui/product-form/product-form";
 import { ProductPhoto } from "@/features/fridge/ui/product-photo/product-photo";
 import styles from "./product-details.module.css";
@@ -29,6 +36,26 @@ export function ProductDetails({ id }: ProductDetailsProps) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [openSheet, setOpenSheet] = useState(false);
+  const [openSheetSession, setOpenSheetSession] = useState(0);
+  const [openSheetDay, setOpenSheetDay] = useState<{
+    today: string;
+    yesterday: string;
+  } | null>(null);
+  const [cancelingOpen, setCancelingOpen] = useState(false);
+  const [toast, setToast] = useState<{ text: string } | null>(null);
+
+  useEffect(() => {
+    if (!toast) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => setToast(null), 3200);
+
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const showToast = (text: string) => setToast({ text });
 
   const product = products?.find((item) => item.id === id);
 
@@ -63,10 +90,18 @@ export function ProductDetails({ id }: ProductDetailsProps) {
 
   const status = getProductStatus(product, settings.indicators);
   const expiry = getExpiryDate(product);
+  const packageExpiry = parseDateValue(product.expiresAt) ?? expiry;
+  const openedAt = parseDateValue(product.openedAt);
+  const recalculated =
+    product.openedAt !== null && expiry.getTime() < packageExpiry.getTime();
   const subtitle = [product.quantity, getCategoryLabel(product.category)]
     .filter(Boolean)
     .join(" · ");
   const manufacturedAt = parseDateValue(product.manufacturedAt);
+  const shelfLifeLabel =
+    product.shelfLifeAfterOpening === null
+      ? "Не указано"
+      : formatDays(product.shelfLifeAfterOpening);
 
   const statusDetail =
     status.daysLeft < 0
@@ -82,6 +117,40 @@ export function ProductDetails({ id }: ProductDetailsProps) {
 
     await removeProduct(userId, product.id);
     router.replace("/fridge");
+  };
+
+  const handleCancelOpen = async () => {
+    if (!userId || !product.openedAt) {
+      return;
+    }
+
+    setCancelingOpen(true);
+
+    try {
+      await updateProduct(userId, product.id, { openedAt: null });
+      showToast("Упаковка снова закрыта");
+    } catch (cancelError) {
+      console.error("Не удалось отменить вскрытие", cancelError);
+      showToast("Не удалось отменить вскрытие");
+    } finally {
+      setCancelingOpen(false);
+    }
+  };
+
+  const handleOpened = (message: string) => {
+    setOpenSheet(false);
+    showToast(message);
+  };
+
+  const handleOpenSheet = () => {
+    const today = new Date();
+
+    setOpenSheetDay({
+      today: toDateInputValue(today),
+      yesterday: toDateInputValue(addDays(today, -1)),
+    });
+    setOpenSheetSession((value) => value + 1);
+    setOpenSheet(true);
   };
 
   const statusStyle = status.color
@@ -106,7 +175,15 @@ export function ProductDetails({ id }: ProductDetailsProps) {
           fallback={<span className={styles.photoLabel}>фото продукта</span>}
         />
 
-        <h1 className={styles.name}>{product.name}</h1>
+        <div className={styles.nameRow}>
+          <h1 className={styles.name}>{product.name}</h1>
+          {product.openedAt ? (
+            <span className={styles.openedFlag}>
+              <Icon name="package-open" size={14} />
+              Открыто
+            </span>
+          ) : null}
+        </div>
         {subtitle ? <p className={styles.subtitle}>{subtitle}</p> : null}
 
         <div className={styles.statusRow}>
@@ -117,21 +194,57 @@ export function ProductDetails({ id }: ProductDetailsProps) {
           <span className={styles.statusDetail}>{statusDetail}</span>
         </div>
 
+        {!product.openedAt ? (
+          <button
+            type="button"
+            className={styles.openButton}
+            onClick={handleOpenSheet}
+          >
+            <Icon name="package-open" size={18} />
+            <span>Открыть упаковку</span>
+          </button>
+        ) : null}
+
         <div className={styles.group}>
-          <div className={styles.row}>
-            <span className={styles.rowLabel}>Упаковка</span>
-            <span className={styles.rowValue}>
-              {product.openedAt ? "Открыта" : "Закрыта"}
-            </span>
-          </div>
-          <div className={styles.row}>
-            <span className={styles.rowLabel}>После вскрытия</span>
-            <span className={styles.rowValue}>
-              {product.shelfLifeAfterOpening === null
-                ? "Не указано"
-                : formatDays(product.shelfLifeAfterOpening)}
-            </span>
-          </div>
+          {product.openedAt ? (
+            <>
+              {recalculated ? (
+                <div className={styles.row}>
+                  <span className={styles.rowLabel}>На упаковке</span>
+                  <span className={[styles.rowValue, styles.strike].join(" ")}>
+                    до {formatShortDate(packageExpiry)}
+                  </span>
+                </div>
+              ) : null}
+              <div className={styles.row}>
+                <span className={styles.rowLabel}>Открыто</span>
+                <span className={styles.rowValue}>
+                  {openedAt ? formatDayMonth(openedAt) : "—"}
+                </span>
+              </div>
+              <div className={styles.row}>
+                <span className={styles.rowLabel}>После вскрытия</span>
+                <span className={styles.rowValue}>{shelfLifeLabel}</span>
+              </div>
+              <div className={styles.row}>
+                <span className={styles.rowLabel}>Годен до</span>
+                <span className={[styles.rowValue, styles.strongValue].join(" ")}>
+                  {formatDayMonth(expiry)}
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.row}>
+                <span className={styles.rowLabel}>Упаковка</span>
+                <span className={styles.rowValue}>Закрыта</span>
+              </div>
+              <div className={styles.row}>
+                <span className={styles.rowLabel}>После вскрытия</span>
+                <span className={styles.rowValue}>{shelfLifeLabel}</span>
+              </div>
+            </>
+          )}
           <div className={styles.row}>
             <span className={styles.rowLabel}>Дата производства</span>
             <span className={styles.rowValue}>
@@ -146,6 +259,17 @@ export function ProductDetails({ id }: ProductDetailsProps) {
           </div>
         </div>
 
+        {product.openedAt ? (
+          <button
+            type="button"
+            className={styles.cancelOpen}
+            onClick={handleCancelOpen}
+            disabled={cancelingOpen}
+          >
+            {cancelingOpen ? "Отменяем…" : "Отменить вскрытие"}
+          </button>
+        ) : null}
+
         <button
           type="button"
           className={styles.delete}
@@ -154,6 +278,19 @@ export function ProductDetails({ id }: ProductDetailsProps) {
           Удалить продукт
         </button>
       </div>
+
+      {userId ? (
+        <OpenPackageSheet
+          open={openSheet}
+          session={openSheetSession}
+          todayValue={openSheetDay?.today ?? ""}
+          yesterdayValue={openSheetDay?.yesterday ?? ""}
+          product={product}
+          userId={userId}
+          onClose={() => setOpenSheet(false)}
+          onOpened={handleOpened}
+        />
+      ) : null}
 
       <FullScreenSheet open={editing} onClose={() => setEditing(false)} title="Изменить данные">
         {userId ? (
@@ -178,6 +315,13 @@ export function ProductDetails({ id }: ProductDetailsProps) {
         onCancel={() => setConfirming(false)}
         onConfirm={handleDelete}
       />
+
+      {toast ? (
+        <div className={styles.toast} role="status" aria-live="polite">
+          <Icon name="check" size={16} className={styles.toastIcon} />
+          <span>{toast.text}</span>
+        </div>
+      ) : null}
     </main>
   );
 }
