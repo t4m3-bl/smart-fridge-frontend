@@ -3,7 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/features/auth/model/auth-context";
 import { useOfflineState } from "@/shared/lib/use-offline-state";
-import { downloadPhoto, getCachedPhoto } from "@/features/fridge/model/photo-cache";
+import {
+  acquirePhotoUrl,
+  downloadPhoto,
+  getCachedPhoto,
+  releasePhotoUrl,
+  rememberPhotoUrl,
+} from "@/features/fridge/model/photo-cache";
 import styles from "./product-photo.module.css";
 
 interface ProductPhotoProps {
@@ -28,8 +34,25 @@ export function ProductPhoto({ imageKey, url, alt, className, fallback }: Produc
     }
 
     let cancelled = false;
+    let held = false;
+
+    const show = (url: string) => {
+      if (loadedKeyRef.current !== imageKey) {
+        loadedKeyRef.current = imageKey;
+        setCached({ key: imageKey, url });
+      }
+    };
 
     void (async () => {
+      const remembered = acquirePhotoUrl(imageKey);
+
+      if (remembered) {
+        held = true;
+        show(remembered);
+        setResolvedKey(imageKey);
+        return;
+      }
+
       const blob = await getCachedPhoto(imageKey);
 
       if (cancelled) {
@@ -37,11 +60,10 @@ export function ProductPhoto({ imageKey, url, alt, className, fallback }: Produc
       }
 
       if (blob) {
-        if (loadedKeyRef.current !== imageKey) {
-          loadedKeyRef.current = imageKey;
-          setCached({ key: imageKey, url: URL.createObjectURL(blob) });
-        }
+        const url = rememberPhotoUrl(imageKey, blob);
 
+        held = acquirePhotoUrl(imageKey) !== null;
+        show(url);
         setResolvedKey(imageKey);
         return;
       }
@@ -54,8 +76,10 @@ export function ProductPhoto({ imageKey, url, alt, className, fallback }: Produc
         }
 
         if (downloaded) {
-          loadedKeyRef.current = imageKey;
-          setCached({ key: imageKey, url: URL.createObjectURL(downloaded) });
+          const objectUrl = rememberPhotoUrl(imageKey, downloaded);
+
+          held = acquirePhotoUrl(imageKey) !== null;
+          show(objectUrl);
           setFailedSrc(null);
         }
       }
@@ -65,16 +89,12 @@ export function ProductPhoto({ imageKey, url, alt, className, fallback }: Produc
 
     return () => {
       cancelled = true;
+
+      if (held) {
+        releasePhotoUrl(imageKey);
+      }
     };
   }, [imageKey, online, url, userId]);
-
-  useEffect(() => {
-    if (!cached) {
-      return;
-    }
-
-    return () => URL.revokeObjectURL(cached.url);
-  }, [cached]);
 
   const resolved = imageKey ? resolvedKey === imageKey : true;
   const cachedUrl = cached !== null && cached.key === imageKey ? cached.url : null;

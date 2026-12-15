@@ -16,9 +16,11 @@ import { fetchSettings, patchSettings } from "../api/settings-api";
 import {
   DEFAULT_SETTINGS,
   normalizeSettings,
+  settingsEqual,
   settingsToPatch,
   type UserSettings,
 } from "./settings";
+import { ensurePushBinding } from "./push-notifications";
 import { readCachedSettings, writeCachedSettings } from "./settings-storage";
 
 interface SettingsContextValue {
@@ -26,6 +28,7 @@ interface SettingsContextValue {
   loaded: boolean;
   saving: boolean;
   error: string | null;
+  remoteVersion: number;
   save: (next: UserSettings) => Promise<UserSettings>;
 }
 
@@ -34,16 +37,23 @@ const SettingsContext = createContext<SettingsContextValue | null>(null);
 const LOAD_ERROR = "Не удалось загрузить настройки. Показаны сохранённые значения.";
 const SAVE_ERROR = "Не удалось сохранить настройки. Проверьте соединение и попробуйте ещё раз.";
 
+const REFRESH_MIN_INTERVAL_MS = 60_000;
+
 export function SettingsProvider({ children }: PropsWithChildren) {
   const { status, userId, accessToken, refreshSession } = useAuth();
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [remoteVersion, setRemoteVersion] = useState(0);
   const settingsRef = useRef<UserSettings>(DEFAULT_SETTINGS);
   const userIdRef = useRef<string | null>(userId);
   const tokenRef = useRef<string | null>(accessToken);
   const loadFailedRef = useRef(false);
+  const pushSyncRef = useRef<string | null>(null);
+  const lastFetchRef = useRef(0);
+  const refreshInFlightRef = useRef(false);
+  const savingRef = useRef(false);
   const helpersRef = useRef<AuthRequestHelpers>({
     getAccessToken: () => tokenRef.current,
     refreshSession,
@@ -67,8 +77,10 @@ export function SettingsProvider({ children }: PropsWithChildren) {
   const commit = useCallback((next: UserSettings, forUserId: string | null) => {
     const normalized = normalizeSettings(next);
 
-    settingsRef.current = normalized;
-    setSettings(normalized);
+    if (!settingsEqual(settingsRef.current, normalized)) {
+      settingsRef.current = normalized;
+      setSettings(normalized);
+    }
 
     if (forUserId) {
       writeCachedSettings(forUserId, normalized);
@@ -76,40 +88,60 @@ export function SettingsProvider({ children }: PropsWithChildren) {
   }, []);
 
   const load = useCallback(
-    async (forUserId: string, isCancelled: () => boolean = () => false) => {
+    async (
+      forUserId: string,
+      options: { isCancelled?: () => boolean; quiet?: boolean } = {},
+    ): Promise<boolean> => {
+      const isCancelled = options.isCancelled ?? (() => false);
+      const quiet = options.quiet ?? false;
       const cached = readCachedSettings(forUserId);
       const fallback = cached ?? DEFAULT_SETTINGS;
 
       if (isCancelled()) {
-        return;
+        return false;
       }
 
       commit(fallback, forUserId);
-      setError(null);
+
+      if (!quiet) {
+        setError(null);
+      }
 
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         loadFailedRef.current = true;
         setLoadedFor(forUserId);
-        return;
+        return false;
       }
+
+      lastFetchRef.current = Date.now();
 
       try {
         const dto = await fetchSettings(helpersRef.current);
 
         if (isCancelled()) {
-          return;
+          return false;
         }
 
-        commit(normalizeSettings(dto, fallback), forUserId);
+        const next = normalizeSettings(dto, fallback);
+        const changed = !settingsEqual(settingsRef.current, next);
+
+        commit(next, forUserId);
         loadFailedRef.current = false;
         setError(null);
+
+        return changed;
       } catch {
         if (isCancelled()) {
-          return;
+          return false;
         }
 
         loadFailedRef.current = true;
-        setError(LOAD_ERROR);
+
+        if (!quiet) {
+          setError(LOAD_ERROR);
+        }
+
+        return false;
       } finally {
         if (!isCancelled()) {
           setLoadedFor(forUserId);
@@ -119,6 +151,38 @@ export function SettingsProvider({ children }: PropsWithChildren) {
     [commit],
   );
 
+  const refresh = useCallback(
+    (forUserId: string) => {
+      if (refreshInFlightRef.current || savingRef.current) {
+        return;
+      }
+
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        return;
+      }
+
+      if (Date.now() - lastFetchRef.current < REFRESH_MIN_INTERVAL_MS) {
+        return;
+      }
+
+      lastFetchRef.current = Date.now();
+      refreshInFlightRef.current = true;
+
+      void (async () => {
+        try {
+          const changed = await load(forUserId, { quiet: true });
+
+          if (changed && userIdRef.current === forUserId) {
+            setRemoteVersion((version) => version + 1);
+          }
+        } finally {
+          refreshInFlightRef.current = false;
+        }
+      })();
+    },
+    [load],
+  );
+
   useEffect(() => {
     if (status !== "authenticated" || !userId) {
       return;
@@ -126,7 +190,7 @@ export function SettingsProvider({ children }: PropsWithChildren) {
 
     let cancelled = false;
     const timer = setTimeout(() => {
-      void load(userId, () => cancelled);
+      void load(userId, { isCancelled: () => cancelled });
     }, 0);
 
     return () => {
@@ -140,9 +204,36 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       return;
     }
 
+    const handleWake = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+
+      refresh(userId);
+    };
+
+    document.addEventListener("visibilitychange", handleWake);
+    window.addEventListener("focus", handleWake);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleWake);
+      window.removeEventListener("focus", handleWake);
+    };
+  }, [refresh, status, userId]);
+
+  useEffect(() => {
+    if (status !== "authenticated" || !userId) {
+      return;
+    }
+
     const handleOnline = () => {
       if (loadFailedRef.current) {
         void load(userId);
+      }
+
+      if (settingsRef.current.hasNotifications) {
+        pushSyncRef.current = null;
+        void ensurePushBinding(userId, helpersRef.current);
       }
     };
 
@@ -150,6 +241,44 @@ export function SettingsProvider({ children }: PropsWithChildren) {
 
     return () => window.removeEventListener("online", handleOnline);
   }, [load, status, userId]);
+
+  useEffect(() => {
+    if (status !== "authenticated" || !userId || loadedFor !== userId) {
+      return;
+    }
+
+    const syncKey = `${userId}:${settingsRef.current.hasNotifications}`;
+
+    if (pushSyncRef.current === syncKey) {
+      return;
+    }
+
+    pushSyncRef.current = syncKey;
+
+    if (settingsRef.current.hasNotifications) {
+      void ensurePushBinding(userId, helpersRef.current);
+    }
+  }, [loadedFor, status, userId]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+      return;
+    }
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "PUSH_SUBSCRIPTION_CHANGED") {
+        return;
+      }
+
+      if (userId && settingsRef.current.hasNotifications) {
+        void ensurePushBinding(userId, helpersRef.current);
+      }
+    };
+
+    navigator.serviceWorker.addEventListener("message", handleMessage);
+
+    return () => navigator.serviceWorker.removeEventListener("message", handleMessage);
+  }, [userId]);
 
   const save = useCallback(
     async (next: UserSettings) => {
@@ -162,6 +291,7 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       const previous = settingsRef.current;
       const normalized = normalizeSettings(next);
 
+      savingRef.current = true;
       commit(normalized, forUserId);
       setSaving(true);
       setError(null);
@@ -179,6 +309,7 @@ export function SettingsProvider({ children }: PropsWithChildren) {
         setError(SAVE_ERROR);
         throw saveError;
       } finally {
+        savingRef.current = false;
         setSaving(false);
       }
     },
@@ -193,9 +324,10 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       loaded: isCurrentUser,
       saving,
       error,
+      remoteVersion,
       save,
     };
-  }, [error, loadedFor, save, saving, settings, userId]);
+  }, [error, loadedFor, remoteVersion, save, saving, settings, userId]);
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }
